@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineDS — Smart Cinema Ticket Booking</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">🎬</div>
+      <div>
+        <h1>CineDS</h1>
+        <p>2D Array · Min-Heap Priority Queue · AVL Tree · SQLite3</p>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="book">Book Tickets</button>
+      <button class="tab-btn" data-tab="bookings">My Bookings &amp; Cancel</button>
+      <button class="tab-btn" data-tab="inspector">Waitlist &amp; DS Inspector</button>
+    </nav>
+    <div class="engine-badge" id="engineBadge" title="Data Structure Engine Status">
+      <span class="dot"></span>
+      <span id="engineBadgeText">Connecting...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toastArea" class="toast-area"></div>
+
+    <!-- TAB 1: BOOK TICKETS -->
+    <section id="tab-book" class="tab-panel active">
+      <div class="movies-strip" id="moviesList"></div>
+
+      <div class="booking-workspace">
+        <!-- Left: 2D Seat Grid -->
+        <div class="card seat-map-card">
+          <div class="card-header">
+            <div>
+              <h2 id="activeShowTitle">Select a Showtime</h2>
+              <p class="muted" id="activeShowMeta">—</p>
+            </div>
+            <div class="seat-stats" id="seatStats"></div>
+          </div>
+
+          <div class="screen-arc">
+            <span>SCREEN THIS WAY</span>
+          </div>
+
+          <div class="legend">
+            <span><i class="swatch avail"></i> Standard</span>
+            <span><i class="swatch premium"></i> Premium</span>
+            <span><i class="swatch vip"></i> VIP</span>
+            <span><i class="swatch selected"></i> Selected</span>
+            <span><i class="swatch preview"></i> Nearest Match</span>
+            <span><i class="swatch booked"></i> Booked</span>
+            <span><i class="swatch sweet">★</i> Sweet Spot</span>
+          </div>
+
+          <div class="seat-grid-wrapper">
+            <div id="seatGrid" class="seat-grid"></div>
+          </div>
+        </div>
+
+        <!-- Right: Smart Nearest-Seat & Checkout -->
+        <div class="sidebar-stack">
+          <div class="card">
+            <h3>⚡ Smart Nearest-Seat Finder</h3>
+            <p class="muted small">Uses C Min-Heap Priority Queue to find optimal seats by Euclidean distance.</p>
+
+            <div class="form-grid">
+              <label>
+                <span>Seats Needed</span>
+                <input type="number" id="nearestCount" min="1" max="16" value="2" />
+              </label>
+              <label>
+                <span>Tier Filter</span>
+                <select id="nearestTier">
+                  <option value="-1">Any Tier</option>
+                  <option value="0">Standard</option>
+                  <option value="1">Premium</option>
+                  <option value="2">VIP</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                <span>Anchor Row (-1 = Sweet Spot)</span>
+                <input type="number" id="anchorRow" min="-1" max="11" value="-1" />
+              </label>
+              <label>
+                <span>Anchor Col (-1 = Sweet Spot)</span>
+                <input type="number" id="anchorCol" min="-1" max="15" value="-1" />
+              </label>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="preferContiguous" checked />
+              <span>Keep group together (contiguous seats)</span>
+            </label>
+
+            <div class="btn-row">
+              <button class="btn btn-secondary" id="btnPreviewNearest">Preview Nearest</button>
+              <button class="btn btn-primary" id="btnBookNearest">Auto-Book Nearest</button>
+            </div>
+
+            <div id="nearestPreviewBox" class="preview-box hidden"></div>
+          </div>
+
+          <div class="card">
+            <h3>🎟️ Checkout</h3>
+            <div id="selectedSeatsSummary" class="selected-summary muted">
+              Click seats on the 2D map or use Smart Nearest-Seat Finder.
+            </div>
+            <div class="form-stack">
+              <label>
+                <span>Full Name *</span>
+                <input type="text" id="customerName" placeholder="e.g. Alex Rivera" />
+              </label>
+              <label>
+                <span>Email</span>
+                <input type="email" id="customerEmail" placeholder="alex@example.com" />
+              </label>
+              <button class="btn btn-accent" id="btnConfirmManual" disabled>Confirm Selected Seats</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MY BOOKINGS & CANCEL -->
+    <section id="tab-bookings" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Bookings &amp; Cancellation (AVL Tree Lookup)</h2>
+            <p class="muted">Cancel any confirmed booking to release seats in the 2D Array and auto-promote the Waitlist Priority Queue.</p>
+          </div>
+          <div class="search-bar">
+            <input type="number" id="searchBookingId" placeholder="Lookup Booking ID (e.g. 1001)" />
+            <button class="btn btn-secondary" id="btnSearchBooking">Search AVL</button>
+            <button class="btn btn-ghost" id="btnRefreshBookings">Show All</button>
+          </div>
+        </div>
+        <div id="bookingsTableWrap" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: WAITLIST & DS INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel">
+      <div class="inspector-grid">
+        <div class="card">
+          <h3>⏳ Join Priority Waitlist</h3>
+          <p class="muted small">Ordered by Priority Tier (VIP &gt; Member &gt; Standard) then FIFO timestamp.</p>
+          <div class="form-stack">
+            <label>
+              <span>Showtime</span>
+              <select id="waitlistShowtime"></select>
+            </label>
+            <div class="form-grid">
+              <label>
+                <span>Seats Requested</span>
+                <input type="number" id="wlSeats" min="1" max="16" value="2" />
+              </label>
+              <label>
+                <span>Priority Tier</span>
+                <select id="wlPriority">
+                  <option value="3">VIP (Priority 3)</option>
+                  <option value="2">Member (Priority 2)</option>
+                  <option value="1" selected>Standard (Priority 1)</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              <span>Customer Name *</span>
+              <input type="text" id="wlName" placeholder="e.g. Jordan Lee" />
+            </label>
+            <label>
+              <span>Email</span>
+              <input type="email" id="wlEmail" placeholder="jordan@example.com" />
+            </label>
+            <button class="btn btn-primary" id="btnJoinWaitlist">Add to Waitlist Queue</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>🔬 Live Data Structures Inspector</h3>
+              <p class="muted small">Real-time state from the active showtime's 2D Array, Min-Heap, AVL Tree &amp; Waitlist PQ.</p>
+            </div>
+            <button class="btn btn-secondary" id="btnRefreshInspector">Refresh</button>
+          </div>
+          <div id="dsInspectorContent" class="ds-inspector"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
