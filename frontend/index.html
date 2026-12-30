@@ -12,29 +12,88 @@
       <div class="brand-icon">🎬</div>
       <div>
         <h1>CineDS</h1>
-        <p>2D Array · Min-Heap Priority Queue · AVL Tree · SQLite3</p>
+        <p>8 C11 Data Structures · SQLite3 · Full-Stack</p>
       </div>
     </div>
+
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="book">Book Tickets</button>
+      <button class="tab-btn" data-tab="group">Group Finder</button>
       <button class="tab-btn" data-tab="bookings">My Bookings &amp; Cancel</button>
       <button class="tab-btn" data-tab="inspector">Waitlist &amp; DS Inspector</button>
     </nav>
-    <div class="engine-badge" id="engineBadge" title="Data Structure Engine Status">
-      <span class="dot"></span>
-      <span id="engineBadgeText">Connecting...</span>
+
+    <div class="topbar-right">
+      <div class="engine-badge" id="engineBadge" title="Data Structure Engine Mode">
+        <span class="dot"></span>
+        <span id="engineBadgeText">Checking engine...</span>
+      </div>
+      <button class="btn btn-secondary btn-sm" id="btnToggleHow">How It Works</button>
+      <div id="authHeaderArea" class="auth-area">
+        <button class="btn btn-primary btn-sm" id="btnOpenAuth">Login / Register</button>
+      </div>
     </div>
   </header>
+
+  <!-- Active 2-Minute Hold Payment Banner (persists across refresh) -->
+  <div id="activeHoldBanner" class="hold-banner hidden">
+    <div class="hold-info">
+      <strong>⏳ Seat Hold Active:</strong>
+      <span id="holdBannerText"></span>
+      <span class="countdown-pill" id="holdCountdown">02:00</span>
+    </div>
+    <div class="hold-actions">
+      <button class="btn btn-accent btn-sm" id="btnPayHold">Pay Now (Confirm)</button>
+      <button class="btn btn-danger btn-sm" id="btnFailHold">Fail / Cancel Payment</button>
+    </div>
+  </div>
+
+  <!-- Live "How It Works" Drawer -->
+  <aside id="howItWorksPanel" class="how-panel hidden">
+    <div class="how-header">
+      <h3>🧠 How It Works (Live Data Structures Trace)</h3>
+      <button class="btn btn-ghost btn-sm" id="btnCloseHow">Close</button>
+    </div>
+    <div id="howLiveGrid" class="how-grid">
+      <div class="how-card" data-ds="2d"><strong>2D Array</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="heap"><strong>Min-Heap PQ</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="avl"><strong>AVL Tree</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="waitlist"><strong>Waitlist PQ</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="hashmap"><strong>Hash Map (Coupons)</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="fifo"><strong>FIFO Queue (Holds)</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="trie"><strong>Trie (Search)</strong><span>Waiting for action...</span></div>
+      <div class="how-card" data-ds="segtree"><strong>Segment Tree</strong><span>Waiting for action...</span></div>
+    </div>
+  </aside>
 
   <main class="container">
     <div id="toastArea" class="toast-area"></div>
 
     <!-- TAB 1: BOOK TICKETS -->
     <section id="tab-book" class="tab-panel active">
+      <!-- City -> Theatre -> Trie Search Filter Bar -->
+      <div class="filter-bar card">
+        <label class="filter-item">
+          <span>City</span>
+          <select id="citySelect"><option value="all">All Cities</option></select>
+        </label>
+        <label class="filter-item">
+          <span>Theatre</span>
+          <select id="theatreSelect"><option value="all">All Theatres</option></select>
+        </label>
+        <div class="filter-item search-wrap">
+          <label>
+            <span>Trie Prefix Search (Movie / Theatre / City)</span>
+            <input type="text" id="trieSearchInput" placeholder="Type e.g. Int, Dune, IMAX, Beng..." autocomplete="off" />
+          </label>
+          <div id="trieSuggestions" class="trie-dropdown hidden"></div>
+        </div>
+      </div>
+
       <div class="movies-strip" id="moviesList"></div>
 
       <div class="booking-workspace">
-        <!-- Left: 2D Seat Grid -->
+        <!-- Left: 2D Seat Grid Grouped by Price Tier -->
         <div class="card seat-map-card">
           <div class="card-header">
             <div>
@@ -54,6 +113,7 @@
             <span><i class="swatch vip"></i> VIP</span>
             <span><i class="swatch selected"></i> Selected</span>
             <span><i class="swatch preview"></i> Nearest Match</span>
+            <span><i class="swatch held"></i> Held (2m)</span>
             <span><i class="swatch booked"></i> Booked</span>
             <span><i class="swatch sweet">★</i> Sweet Spot</span>
           </div>
@@ -67,7 +127,7 @@
         <div class="sidebar-stack">
           <div class="card">
             <h3>⚡ Smart Nearest-Seat Finder</h3>
-            <p class="muted small">Uses C Min-Heap Priority Queue to find optimal seats by Euclidean distance.</p>
+            <p class="muted small">C Min-Heap Priority Queue allocates closest seats by Euclidean distance.</p>
 
             <div class="form-grid">
               <label>
@@ -103,40 +163,53 @@
 
             <div class="btn-row">
               <button class="btn btn-secondary" id="btnPreviewNearest">Preview Nearest</button>
-              <button class="btn btn-primary" id="btnBookNearest">Auto-Book Nearest</button>
+              <button class="btn btn-primary" id="btnBookNearest">Hold Nearest (2m)</button>
             </div>
 
             <div id="nearestPreviewBox" class="preview-box hidden"></div>
           </div>
 
           <div class="card">
-            <h3>🎟️ Checkout</h3>
+            <h3>🎟️ Checkout &amp; Coupon</h3>
             <div id="selectedSeatsSummary" class="selected-summary muted">
               Click seats on the 2D map or use Smart Nearest-Seat Finder.
             </div>
+            <div id="couponBreakdown" class="coupon-box hidden"></div>
             <div class="form-stack">
-              <label>
-                <span>Full Name *</span>
-                <input type="text" id="customerName" placeholder="e.g. Alex Rivera" />
-              </label>
-              <label>
-                <span>Email</span>
-                <input type="email" id="customerEmail" placeholder="alex@example.com" />
-              </label>
-              <button class="btn btn-accent" id="btnConfirmManual" disabled>Confirm Selected Seats</button>
+              <button class="btn btn-accent" id="btnHoldSelected" disabled>Proceed to Payment (2:00 Hold)</button>
+              <p class="muted small" id="checkoutAuthHint"></p>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: MY BOOKINGS & CANCEL -->
+    <!-- TAB 2: GROUP FINDER (SEGMENT TREE) -->
+    <section id="tab-group" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>👥 Group Finder (Segment Tree)</h2>
+            <p class="muted">Find showtimes that have at least N adjacent available seats using Range-Max Segment Tree pruning.</p>
+          </div>
+          <div class="search-bar">
+            <input type="number" id="groupSizeInput" min="1" max="16" value="4" />
+            <button class="btn btn-primary" id="btnFindGroup">Find Showtimes</button>
+          </div>
+        </div>
+        <div id="groupResultsWrap" class="table-wrap">
+          <p class="muted">Enter group size N and click "Find Showtimes".</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MY BOOKINGS & CANCEL -->
     <section id="tab-bookings" class="tab-panel">
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Bookings &amp; Cancellation (AVL Tree Lookup)</h2>
-            <p class="muted">Cancel any confirmed booking to release seats in the 2D Array and auto-promote the Waitlist Priority Queue.</p>
+            <h2>Bookings &amp; Cancellation (AVL Tree + RBAC)</h2>
+            <p class="muted">Users see and cancel only their own bookings. Admin sees all. Cancelling releases seats &amp; promotes Waitlist PQ (never takes held seats).</p>
           </div>
           <div class="search-bar">
             <input type="number" id="searchBookingId" placeholder="Lookup Booking ID (e.g. 1001)" />
@@ -148,7 +221,7 @@
       </div>
     </section>
 
-    <!-- TAB 3: WAITLIST & DS INSPECTOR -->
+    <!-- TAB 4: WAITLIST & DS INSPECTOR -->
     <section id="tab-inspector" class="tab-panel">
       <div class="inspector-grid">
         <div class="card">
@@ -173,14 +246,6 @@
                 </select>
               </label>
             </div>
-            <label>
-              <span>Customer Name *</span>
-              <input type="text" id="wlName" placeholder="e.g. Jordan Lee" />
-            </label>
-            <label>
-              <span>Email</span>
-              <input type="email" id="wlEmail" placeholder="jordan@example.com" />
-            </label>
             <button class="btn btn-primary" id="btnJoinWaitlist">Add to Waitlist Queue</button>
           </div>
         </div>
@@ -189,7 +254,7 @@
           <div class="card-header">
             <div>
               <h3>🔬 Live Data Structures Inspector</h3>
-              <p class="muted small">Real-time state from the active showtime's 2D Array, Min-Heap, AVL Tree &amp; Waitlist PQ.</p>
+              <p class="muted small">Real-time state from the active showtime's 2D Array, Min-Heap, AVL Tree, Waitlist PQ &amp; Seat FIFO Queues.</p>
             </div>
             <button class="btn btn-secondary" id="btnRefreshInspector">Refresh</button>
           </div>
@@ -198,6 +263,41 @@
       </div>
     </section>
   </main>
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-header">
+        <h3 id="authModalTitle">Login to CineDS</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseAuth">✕</button>
+      </div>
+      <div class="auth-switch">
+        <button class="tab-btn active" id="tabLoginMode">Login</button>
+        <button class="tab-btn" id="tabRegisterMode">Register</button>
+      </div>
+      <div class="form-stack">
+        <label id="authNameWrap" class="hidden">
+          <span>Full Name *</span>
+          <input type="text" id="authName" placeholder="e.g. Alex Rivera" />
+        </label>
+        <label>
+          <span>Phone Number *</span>
+          <input type="text" id="authPhone" placeholder="e.g. 9123456789" />
+        </label>
+        <label>
+          <span>Password *</span>
+          <input type="password" id="authPassword" placeholder="••••••" />
+        </label>
+        <button class="btn btn-primary" id="btnAuthSubmit">Login</button>
+        <div class="demo-creds muted small">
+          <strong>Demo Accounts:</strong><br/>
+          Admin: <code>9999999999</code> / <code>admin123</code><br/>
+          1st Booking (20% off): <code>9123456789</code> / <code>pass123</code><br/>
+          3rd Booking (15% off): <code>9000000001</code> / <code>pass123</code>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

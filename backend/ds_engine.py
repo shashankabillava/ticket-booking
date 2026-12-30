@@ -561,3 +561,164 @@ def execute_ds_command(showtime, seats_rows, bookings_rows, waitlist_rows, cmd_n
     res = _run_python_mirror(showtime, seats_rows, bookings_rows, waitlist_rows, cmd_name, args)
     res["engine_mode"] = "c_mirror_python"
     return res
+
+
+def _run_feature_mirror(feat_name, data):
+    if feat_name == "COUPON":
+        phone = data["phone"]
+        original_price = float(data["original_price"])
+        phone_counts = data["phone_counts"]  # list of (phone, count)
+        # Chaining Hash Map mirror (64 buckets, djb2)
+        buckets = [[] for _ in range(64)]
+
+        def _h(s):
+            hv = 5381
+            for ch in s:
+                hv = ((hv << 5) + hv) + ord(ch)
+            return hv % 64
+
+        size = 0
+        for ph, cnt in phone_counts:
+            b = _h(ph)
+            updated = False
+            for i, (k, _) in enumerate(buckets[b]):
+                if k == ph:
+                    buckets[b][i] = (ph, cnt)
+                    updated = True
+                    break
+            if not updated:
+                buckets[b].append((ph, cnt))
+                size += 1
+
+        existing = 0
+        for k, v in buckets[_h(phone)]:
+            if k == phone:
+                existing = v
+                break
+        if existing <= 0:
+            rate = 0.20
+        elif (existing + 1) % 3 == 0:
+            rate = 0.15
+        else:
+            rate = 0.0
+        discount = round(original_price * rate, 2)
+        final_price = round(original_price - discount, 2)
+        return {
+            "ok": True,
+            "phone": phone,
+            "completed_bookings": existing,
+            "discount_rate": rate,
+            "original_price": round(original_price, 2),
+            "discount_amount": discount,
+            "final_price": final_price,
+            "hashmap_size": size,
+        }
+
+    if feat_name == "TRIE_SEARCH":
+        prefix = data["prefix"].lower()
+        items = data["items"]  # list of (kind, ref_id, label)
+        root = {"children": {}, "items": []}
+        for kind, ref_id, label in items:
+            curr = root
+            for ch in label.lower():
+                if ch not in curr["children"]:
+                    curr["children"][ch] = {"children": {}, "items": []}
+                curr = curr["children"][ch]
+            curr["items"].append({"label": label, "kind": kind, "ref_id": ref_id})
+
+        curr = root
+        for ch in prefix:
+            if ch not in curr["children"]:
+                return {"ok": True, "results": []}
+            curr = curr["children"][ch]
+
+        results = []
+
+        def _collect(node):
+            if len(results) >= 10:
+                return
+            for it in node["items"]:
+                results.append(it)
+                if len(results) >= 10:
+                    return
+            for k in sorted(node["children"].keys()):
+                _collect(node["children"][k])
+                if len(results) >= 10:
+                    return
+
+        _collect(curr)
+        return {"ok": True, "results": results}
+
+    if feat_name == "SEGTREE_GROUP":
+        min_needed = int(data["min_needed"])
+        vals = [int(v) for v in data["values"]]
+        n = len(vals)
+        if n == 0:
+            return {"ok": True, "overall_max": 0, "matching_indices": []}
+        tree = [0] * (4 * n)
+
+        def _build(node, l, r):
+            if l == r:
+                tree[node] = vals[l]
+                return
+            mid = (l + r) // 2
+            _build(2 * node, l, mid)
+            _build(2 * node + 1, mid + 1, r)
+            tree[node] = max(tree[2 * node], tree[2 * node + 1])
+
+        _build(1, 0, n - 1)
+        matching = []
+
+        def _find(node, l, r):
+            if tree[node] < min_needed:
+                return
+            if l == r:
+                matching.append(l)
+                return
+            mid = (l + r) // 2
+            _find(2 * node, l, mid)
+            _find(2 * node + 1, mid + 1, r)
+
+        _find(1, 0, n - 1)
+        return {"ok": True, "overall_max": tree[1], "matching_indices": matching}
+
+    return {"ok": False, "error": f"Unknown feature command: {feat_name}"}
+
+
+def execute_feature_command(feat_name, data):
+    if feat_name == "COUPON":
+        lines = [f"FEAT COUPON {data['phone']} {float(data['original_price']):.2f} {len(data['phone_counts'])}"]
+        for ph, cnt in data["phone_counts"]:
+            lines.append(f"{ph} {cnt}")
+        payload = "\n".join(lines) + "\n"
+    elif feat_name == "TRIE_SEARCH":
+        lines = [f"FEAT TRIE_SEARCH {len(data['items'])}", data["prefix"]]
+        for kind, ref_id, label in data["items"]:
+            clean_lbl = str(label).replace("\n", " ")
+            lines.append(f"{kind} {ref_id} {clean_lbl}")
+        payload = "\n".join(lines) + "\n"
+    elif feat_name == "SEGTREE_GROUP":
+        vals_str = " ".join(str(int(v)) for v in data["values"])
+        payload = f"FEAT SEGTREE_GROUP {int(data['min_needed'])} {len(data['values'])}\n{vals_str}\n"
+    else:
+        return {"ok": False, "error": f"Unknown feature command: {feat_name}"}
+
+    if os.path.exists(C_ENGINE_PATH):
+        try:
+            proc = subprocess.run(
+                [C_ENGINE_PATH],
+                input=payload,
+                text=True,
+                capture_output=True,
+                timeout=5,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                res = json.loads(proc.stdout.strip())
+                res["engine_mode"] = "c_binary"
+                return res
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+            pass
+
+    res = _run_feature_mirror(feat_name, data)
+    res["engine_mode"] = "c_mirror_python"
+    return res

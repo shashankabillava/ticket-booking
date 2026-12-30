@@ -1,4 +1,5 @@
 #include "ds.h"
+#include "features.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,25 +52,6 @@ static void print_avl_inorder(const AVLNode *node, int *first) {
     print_avl_inorder(node->right, first);
 }
 
-static int read_grid(FILE *fp, SeatGrid *grid) {
-    char tag[32];
-    int rows, cols;
-    double base_price;
-    if (fscanf(fp, "%31s %d %d %lf", tag, &rows, &cols, &base_price) != 4 || strcmp(tag, "GRID") != 0) {
-        return 0;
-    }
-    grid_init(grid, rows, cols, base_price);
-    for (int r = 0; r < grid->rows; r++) {
-        for (int c = 0; c < grid->cols; c++) {
-            int st = 0;
-            if (fscanf(fp, "%d", &st) != 1) return 0;
-            if (st == 1) grid->cells[r][c].status = SEAT_BOOKED;
-            else if (st == 2) grid->cells[r][c].status = SEAT_BLOCKED;
-            else grid->cells[r][c].status = SEAT_AVAILABLE;
-        }
-    }
-    return 1;
-}
 
 static int read_bookings(FILE *fp, AVLNode **root) {
     char tag[32];
@@ -141,13 +123,150 @@ static int read_waitlist(FILE *fp, WaitlistPQ *pq) {
     return 1;
 }
 
+static int handle_feat_command(void) {
+    char cmd[32];
+    if (fscanf(stdin, "%31s", cmd) != 1) {
+        printf("{\"ok\":false,\"error\":\"Missing FEAT subcommand\"}\n");
+        return 1;
+    }
+
+    if (strcmp(cmd, "COUPON") == 0) {
+        int n = 0;
+        char target_phone[24] = "";
+        double original_price = 0.0;
+        if (fscanf(stdin, "%23s %lf %d", target_phone, &original_price, &n) != 3) {
+            printf("{\"ok\":false,\"error\":\"Invalid COUPON args\"}\n");
+            return 1;
+        }
+        PhoneHashMap hm;
+        hm_init(&hm);
+        for (int i = 0; i < n; i++) {
+            char ph[24];
+            int cnt = 0;
+            if (fscanf(stdin, "%23s %d", ph, &cnt) == 2) {
+                hm_put(&hm, ph, cnt);
+            }
+        }
+        int existing = 0;
+        hm_get(&hm, target_phone, &existing);
+        double rate = hm_coupon_rate(existing);
+        double discount = original_price * rate;
+        double final_price = original_price - discount;
+        printf("{\"ok\":true,\"phone\":");
+        print_json_str(target_phone);
+        printf(",\"completed_bookings\":%d,\"discount_rate\":%.2f,\"original_price\":%.2f,\"discount_amount\":%.2f,\"final_price\":%.2f,\"hashmap_size\":%d}\n",
+               existing, rate, original_price, discount, final_price, hm.size);
+        hm_free(&hm);
+        return 0;
+    }
+
+    if (strcmp(cmd, "TRIE_SEARCH") == 0) {
+        int n = 0;
+        char prefix[96] = "";
+        if (fscanf(stdin, "%d", &n) != 1) {
+            printf("{\"ok\":false,\"error\":\"Invalid TRIE_SEARCH count\"}\n");
+            return 1;
+        }
+        int c = getchar();
+        (void)c;
+        if (!fgets(prefix, sizeof(prefix), stdin)) prefix[0] = '\0';
+        size_t plen = strlen(prefix);
+        while (plen > 0 && (prefix[plen - 1] == '\n' || prefix[plen - 1] == '\r')) prefix[--plen] = '\0';
+
+        TrieNode *root = trie_create();
+        for (int i = 0; i < n; i++) {
+            char kind[24];
+            int ref_id = 0;
+            char line[128];
+            if (fscanf(stdin, "%23s %d", kind, &ref_id) != 2) break;
+            if (fgets(line, sizeof(line), stdin)) {
+                char *p = line;
+                while (*p == ' ') p++;
+                size_t len = strlen(p);
+                while (len > 0 && (p[len - 1] == '\n' || p[len - 1] == '\r')) p[--len] = '\0';
+                trie_insert(root, p, kind, ref_id);
+            }
+        }
+        TrieItem res[MAX_SUGGESTIONS];
+        int found = trie_search_prefix(root, prefix, res, MAX_SUGGESTIONS);
+        printf("{\"ok\":true,\"results\":[");
+        for (int i = 0; i < found; i++) {
+            if (i > 0) putchar(',');
+            printf("{\"label\":");
+            print_json_str(res[i].label);
+            printf(",\"kind\":");
+            print_json_str(res[i].kind);
+            printf(",\"ref_id\":%d}", res[i].ref_id);
+        }
+        printf("]}\n");
+        trie_free(root);
+        return 0;
+    }
+
+    if (strcmp(cmd, "SEGTREE_GROUP") == 0) {
+        int min_needed = 1, n = 0;
+        if (fscanf(stdin, "%d %d", &min_needed, &n) != 2 || n < 0 || n > MAX_SEGTREE_ITEMS) {
+            printf("{\"ok\":false,\"error\":\"Invalid SEGTREE_GROUP args\"}\n");
+            return 1;
+        }
+        int vals[MAX_SEGTREE_ITEMS];
+        for (int i = 0; i < n; i++) {
+            if (fscanf(stdin, "%d", &vals[i]) != 1) vals[i] = 0;
+        }
+        ShowtimeSegTree st;
+        segtree_build(&st, vals, n);
+        int out_idx[MAX_SEGTREE_ITEMS];
+        int found = segtree_find_at_least(&st, min_needed, out_idx, MAX_SEGTREE_ITEMS);
+        int overall_max = segtree_query_max(&st, 0, n - 1);
+        printf("{\"ok\":true,\"overall_max\":%d,\"matching_indices\":[", overall_max);
+        for (int i = 0; i < found; i++) {
+            if (i > 0) putchar(',');
+            printf("%d", out_idx[i]);
+        }
+        printf("]}\n");
+        return 0;
+    }
+
+    printf("{\"ok\":false,\"error\":\"Unknown FEAT subcommand\"}\n");
+    return 1;
+}
+
 int main(void) {
+    char first_tag[32];
+    if (fscanf(stdin, "%31s", first_tag) != 1) {
+        printf("{\"ok\":false,\"error\":\"Empty input\"}\n");
+        return 1;
+    }
+    if (strcmp(first_tag, "FEAT") == 0) {
+        return handle_feat_command();
+    }
+
     SeatGrid grid;
     AVLNode *bookings = NULL;
     WaitlistPQ waitlist;
     waitlist_init(&waitlist);
 
-    if (!read_grid(stdin, &grid) || !read_bookings(stdin, &bookings) || !read_waitlist(stdin, &waitlist)) {
+    int rows, cols;
+    double base_price;
+    if (strcmp(first_tag, "GRID") != 0 || fscanf(stdin, "%d %d %lf", &rows, &cols, &base_price) != 3) {
+        printf("{\"ok\":false,\"error\":\"Invalid engine input stream\"}\n");
+        return 1;
+    }
+    grid_init(&grid, rows, cols, base_price);
+    for (int r = 0; r < grid.rows; r++) {
+        for (int c = 0; c < grid.cols; c++) {
+            int st = 0;
+            if (fscanf(stdin, "%d", &st) != 1) {
+                printf("{\"ok\":false,\"error\":\"Invalid grid cell\"}\n");
+                return 1;
+            }
+            if (st == 1) grid.cells[r][c].status = SEAT_BOOKED;
+            else if (st == 2) grid.cells[r][c].status = SEAT_BLOCKED;
+            else grid.cells[r][c].status = SEAT_AVAILABLE;
+        }
+    }
+
+    if (!read_bookings(stdin, &bookings) || !read_waitlist(stdin, &waitlist)) {
         printf("{\"ok\":false,\"error\":\"Invalid engine input stream\"}\n");
         avl_free(bookings);
         return 1;

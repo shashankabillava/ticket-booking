@@ -1,4 +1,5 @@
 #include "ds.h"
+#include "features.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -126,11 +127,84 @@ static void test_avl_tree(void) {
     printf("[PASS] AVL Tree Insert/Search/Delete/Balance\n");
 }
 
+static void test_hashmap_coupons(void) {
+    PhoneHashMap hm;
+    hm_init(&hm);
+    int cnt = 0;
+    assert(hm_get(&hm, "9876543210", &cnt) == 0);
+    assert(fabs(hm_coupon_rate(0) - 0.20) < 1e-6); /* 1st booking: 20% */
+
+    hm_increment(&hm, "9876543210"); /* 1 completed */
+    assert(hm_get(&hm, "9876543210", &cnt) == 1 && cnt == 1);
+    assert(fabs(hm_coupon_rate(cnt) - 0.0) < 1e-6); /* 2nd booking: 0% */
+
+    hm_increment(&hm, "9876543210"); /* 2 completed */
+    assert(fabs(hm_coupon_rate(2) - 0.15) < 1e-6); /* 3rd booking: 15% */
+
+    hm_free(&hm);
+    printf("[PASS] Hash Map Phone Coupons\n");
+}
+
+static void test_fifo_queue(void) {
+    SeatFIFOQueue q;
+    fifo_init(&q);
+    assert(fifo_enqueue(&q, 10, "111", "Alice") == 1);
+    assert(fifo_enqueue(&q, 10, "111", "Alice") == 0); /* duplicate user prevented */
+    assert(fifo_enqueue(&q, 20, "222", "Bob") == 1);
+    assert(fifo_enqueue(&q, 30, "333", "Carol") == 1);
+    assert(fifo_position(&q, 20) == 2);
+
+    FIFOUser out;
+    assert(fifo_dequeue(&q, &out) == 1 && out.user_id == 10);
+    assert(fifo_position(&q, 20) == 1);
+    assert(fifo_remove(&q, 20) == 1);
+    assert(fifo_dequeue(&q, &out) == 1 && out.user_id == 30);
+    assert(fifo_dequeue(&q, &out) == 0);
+    printf("[PASS] FIFO Queue Per-Seat Hold\n");
+}
+
+static void test_trie_search(void) {
+    TrieNode *root = trie_create();
+    trie_insert(root, "Interstellar", "movie", 1);
+    trie_insert(root, "Inception", "movie", 2);
+    trie_insert(root, "IMAX Laser Screen 1", "theatre", 1);
+    trie_insert(root, "Dune: Part Two", "movie", 3);
+
+    TrieItem out[MAX_SUGGESTIONS];
+    int n = trie_search_prefix(root, "in", out, MAX_SUGGESTIONS);
+    assert(n == 2);
+    n = trie_search_prefix(root, "xyz", out, MAX_SUGGESTIONS);
+    assert(n == 0);
+
+    trie_free(root);
+    printf("[PASS] Trie Prefix Autocomplete\n");
+}
+
+static void test_segment_tree(void) {
+    int vals[] = {2, 6, 3, 8, 1, 5};
+    ShowtimeSegTree st;
+    segtree_build(&st, vals, 6);
+    assert(segtree_query_max(&st, 0, 5) == 8);
+    assert(segtree_query_max(&st, 0, 2) == 6);
+
+    int idx[8];
+    int found = segtree_find_at_least(&st, 5, idx, 8);
+    assert(found == 3 && idx[0] == 1 && idx[1] == 3 && idx[2] == 5);
+
+    segtree_update(&st, 3, 4);
+    assert(segtree_query_max(&st, 0, 5) == 6);
+    printf("[PASS] Segment Tree Group Finder\n");
+}
+
 int main(void) {
     test_2d_array_grid();
     test_min_heap_nearest();
     test_waitlist_pq();
     test_avl_tree();
-    printf("All C data structure unit tests passed!\n");
+    test_hashmap_coupons();
+    test_fifo_queue();
+    test_trie_search();
+    test_segment_tree();
+    printf("All 8 C data structure unit tests passed!\n");
     return 0;
 }
